@@ -1,0 +1,13 @@
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.log
+auth_info*/
+.DS_Store
+dashboard/dist/
+gateway/node_modules/
+.claude/

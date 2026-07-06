@@ -1,0 +1,38 @@
+# Shared postgres/redis/minio live on external cloud-dap-net — no stateful services here.
+services:
+  wa-gateway:
+    build: ./gateway
+    container_name: wa-gateway
+    env_file: .env
+    ports:
+      - "8090:8090"
+    networks: [cloud-dap-net]
+    restart: unless-stopped
+
+  wa-backend:
+    build: ./backend
+    container_name: wa-backend
+    env_file: .env
+    ports:
+      - "8091:8091"
+    networks: [cloud-dap-net]
+    restart: unless-stopped
+
+  wa-ingest:
+    build: ./backend
+    container_name: wa-ingest
+    env_file: .env
+    command: python -m app.ingest
+    networks: [cloud-dap-net]
+    restart: unless-stopped
+
+  wa-migrate:
+    build: ./backend
+    env_file: .env
+    command: alembic upgrade head
+    networks: [cloud-dap-net]
+    restart: "no"
+
+networks:
+  cloud-dap-net:
+    external: true
