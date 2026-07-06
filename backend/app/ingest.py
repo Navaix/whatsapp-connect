@@ -11,52 +11,69 @@ from .db import SessionLocal
 
 log = logging.getLogger("ingest")
 
-UPSERT_MESSAGE = text("""
-WITH grp AS (
-    SELECT id, org_id FROM groups WHERE wa_group_jid = :group_jid
-), med AS (
-    INSERT INTO media (org_id, object_key, mime_type, size_bytes, sha256)
-    SELECT grp.org_id, :object_key, :mime_type, :size_bytes, :sha256 FROM grp
-    WHERE :object_key IS NOT NULL
-    RETURNING id
-)
+# Insert message with media_id NULL. ON CONFLICT DO NOTHING makes it idempotent:
+# a redelivered (duplicate) message returns no row, so the media insert below is
+# skipped — no orphan media rows on at-least-once redelivery.
+INSERT_MESSAGE = text("""
 INSERT INTO messages
     (org_id, group_id, wa_msg_id, sender_jid, sender_user, type, text,
-     media_id, quoted_wa_msg_id, sent_at, raw)
+     quoted_wa_msg_id, sent_at, raw)
 SELECT grp.org_id, grp.id, :wa_msg_id, :sender_jid,
        (SELECT id FROM users WHERE wa_jid = :sender_jid),
-       :type, :text, (SELECT id FROM med), :quoted, to_timestamp(:ts_ms / 1000.0),
-       cast(:raw AS jsonb)
-FROM grp
+       :type, :text, :quoted, to_timestamp(:ts_ms / 1000.0), cast(:raw AS jsonb)
+FROM groups grp
+WHERE grp.wa_group_jid = :group_jid
 ON CONFLICT (group_id, wa_msg_id) DO NOTHING
+RETURNING id, org_id
+""")
+
+INSERT_MEDIA = text("""
+INSERT INTO media (org_id, object_key, mime_type, size_bytes, sha256)
+VALUES (:org_id, :object_key, :mime_type, :size_bytes, :sha256)
 RETURNING id
 """)
+
+ATTACH_MEDIA = text("UPDATE messages SET media_id = :media_id WHERE id = :message_id")
 
 
 def process_envelope(payload: dict) -> None:
     with SessionLocal() as db:
-        media = payload.get("media") or {}
         row = db.execute(
-            UPSERT_MESSAGE,
+            INSERT_MESSAGE,
             {
                 "group_jid": payload["group_jid"],
                 "wa_msg_id": payload["wa_msg_id"],
                 "sender_jid": payload["sender_jid"],
                 "type": payload["type"],
                 "text": payload.get("text"),
-                "object_key": media.get("objectKey"),
-                "mime_type": media.get("mimeType"),
-                "size_bytes": media.get("sizeBytes"),
-                "sha256": media.get("sha256"),
                 "quoted": payload.get("quoted_wa_msg_id"),
                 "ts_ms": payload["ts"],
                 "raw": payload["raw"],
             },
         ).fetchone()
-        db.commit()
+
         if row is None:
             # Unknown group (not enrolled) or duplicate — both fine, log the former
+            db.commit()
             log.debug("skipped %s in %s", payload["wa_msg_id"], payload["group_jid"])
+            return
+
+        message_id, org_id = row
+        media = payload.get("media") or {}
+        if media.get("objectKey"):
+            media_id = db.execute(
+                INSERT_MEDIA,
+                {
+                    "org_id": org_id,
+                    "object_key": media["objectKey"],
+                    "mime_type": media.get("mimeType"),
+                    "size_bytes": media.get("sizeBytes"),
+                    "sha256": media.get("sha256"),
+                },
+            ).scalar()
+            db.execute(ATTACH_MEDIA, {"media_id": media_id, "message_id": message_id})
+
+        db.commit()
 
 
 def run() -> None:

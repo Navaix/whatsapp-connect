@@ -16,13 +16,14 @@ const GROUP = 'gateway'
 const DEDUPE_TTL = 7 * 86400
 
 // Consume wa:outbound, send through behavior engine. At-least-once + dedupe = exactly-once sends.
+// Single consumer for the process (see index.ts) → entries processed sequentially, no concurrent send.
 // KNOWN LIMITATION (revisit Phase 2): COUNT 1 + in-loop sleep on not_before/hours/cap means one
 // held message blocks the whole queue (head-of-line). Fine for Phase 1 (few sends); Phase 2
 // reminders with future not_before need a scheduled/priority queue instead.
 // KNOWN LIMITATION: reads with '>' only, no XAUTOCLAIM — a crash between send and xack strands the
 // entry. Add pending-entry reclaim before relying on ARCHITECTURE §7 "no loss" guarantee.
 export const runOutboundLoop = async (
-  sock: WASocket,
+  getSock: () => WASocket | null,
   redis: Redis,
   behavior: BehaviorEngine,
   log: Logger
@@ -38,6 +39,13 @@ export const runOutboundLoop = async (
   const blocking = redis.duplicate()
 
   for (;;) {
+    // Don't pull entries while disconnected — leave them unread in the stream.
+    const sock = getSock()
+    if (!sock) {
+      await sleep(2000)
+      continue
+    }
+
     const res = (await blocking.xreadgroup(
       'GROUP', GROUP, consumer,
       'COUNT', 1,
@@ -67,9 +75,9 @@ const sendHumanlike = async (
   msg: OutboundMsg,
   log: Logger
 ) => {
-  // Dedupe: at-least-once stream delivery must not double-send
+  // Skip if already sent (redelivery after a crash post-send/pre-ack).
   const dedupeKey = `wa:sent:${msg.dedupe_key}`
-  if (!(await redis.set(dedupeKey, '1', 'EX', DEDUPE_TTL, 'NX'))) {
+  if (await redis.exists(dedupeKey)) {
     log.info({ dedupe: msg.dedupe_key }, 'duplicate outbound skipped')
     return
   }
@@ -88,6 +96,9 @@ const sendHumanlike = async (
   await sleep(behavior.typingDurationMs(msg.text.length))
   await sock.sendPresenceUpdate('paused', msg.to_jid)
   await sock.sendMessage(msg.to_jid, { text: msg.text })
+  // Claim dedupe AFTER the send — a crash during the wait above must not
+  // block a legitimate retry (single consumer, so no double-send race).
+  await redis.set(dedupeKey, '1', 'EX', DEDUPE_TTL)
   log.info({ to: msg.to_jid, kind: msg.kind }, 'sent')
 
   await sleep(behavior.interSendGapMs())
