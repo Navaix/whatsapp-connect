@@ -34,6 +34,14 @@ services:
     networks: [cloud-dap-net]
     restart: unless-stopped
 
+  wa-digest:
+    build: ./backend
+    container_name: wa-digest
+    env_file: .env
+    command: python -m app.digest
+    networks: [cloud-dap-net]
+    restart: unless-stopped
+
   wa-migrate:
     build: ./backend
     env_file: .env

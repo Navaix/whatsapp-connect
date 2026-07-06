@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     minio_use_ssl: bool = False
     digest_model: str = "claude-haiku-4-5-20251001"
     qa_model: str = "claude-sonnet-5"
+    tz: str = "Asia/Kolkata"
 
     class Config:
         env_file = ".env"

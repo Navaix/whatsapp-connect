@@ -20,16 +20,20 @@ Estimates assume 1–2 engineers working with AI assistance. Each phase ships so
 
 **Goal:** permanent archive + daily digest in production groups.
 
-- [ ] Ingest pipeline complete: dedupe, sender resolution, edits/deletes as versions, membership tracking
-- [ ] Media pipeline: download → MinIO → linked `media` rows
-- [ ] Consent notice: auto-post on group join and on new-member join
-- [ ] Digest pipeline: daily LLM digest per group, posted in-group via human-behavior engine + stored
-- [ ] Human-behavior engine v1: delays, typing presence, activity hours, send caps, warm-up mode
-- [ ] Dashboard v1: login (JWT), group list, message timeline browser, digest archive
-- [ ] Monitoring: session-drop and silence alarms; `ingest_gaps` logging
+- [x] Ingest pipeline complete: dedupe, sender resolution, edits/deletes as versions, membership tracking
+- [x] Media pipeline: download → MinIO → linked `media` rows *(Phase 0)*
+- [x] Consent notice: auto-post at enrolment and on new-member join
+- [x] Digest pipeline: daily LLM digest per group, posted in-group + stored (TZ-aware, idempotent)
+- [x] Human-behavior engine v1: delays, typing presence, activity hours, send caps, warm-up mode *(Phase 0)*
+- [x] Dashboard v1: group list, message timeline browser, digest archive *(login/JWT deferred to RBAC PR)*
+- [x] Monitoring: `ingest_gaps` logging on session drop/ban *(silence alarm still TODO — see below)*
+- [ ] Session-drop / silence **alarm** (email/standby-number notification) — `ingest_gaps` is logged but not yet alerted
+- [ ] Dashboard login (JWT) — folded into the RBAC PR (Phase 4 auth, pulled earlier)
 - [ ] Pilot: 2–3 real Ops groups
 
 **Exit criteria:** ≥99.5% capture over 2 pilot weeks; digests rated useful by pilot managers.
+
+**Phase 1 caveats to close before pilot:** read APIs (`/messages`, `/digests`) are unauthenticated — keep internal-only until the RBAC PR. Edit detection is best-effort (deletes are reliable; edits depend on Baileys surfacing `editedMessage`).
 
 ## Phase 2 — Compliance (Weeks 5–7)
 
@@ -89,7 +93,7 @@ Estimates assume 1–2 engineers working with AI assistance. Each phase ships so
 
 - **Outbound head-of-line blocking** (`gateway/src/outbound.ts`): single-message `COUNT 1` + in-loop wait stalls the queue behind any held message. Redesign to scheduled/priority queue **before Phase 2 reminders** (which use future `not_before`).
 - **No pending-entry reclaim**: both stream consumers read `>` only, no `XAUTOCLAIM`. A crash between process and `xack` strands the entry. Add reclaim in Phase 1, or soften the "no loss" wording in `ARCHITECTURE.md` §7.
-- **wa:events not yet consumed**: gateway emits membership/message-update events; backend ingest acks but does not yet apply them (membership tracking, edit/delete versioning). Wire up in Phase 1.
+- **wa:events consumed** ✅ (Phase 1): membership, edit/delete versioning, and session-gap logging now applied in `app/events.py`.
 
 ## Standing Risks to Watch (from `RISKS-AND-COMPLIANCE.md`)
 
