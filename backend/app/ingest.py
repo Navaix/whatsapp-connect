@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from .config import CONSUMER_GROUP, STREAM_EVENTS, STREAM_INBOUND, settings
 from .db import SessionLocal
+from .events import process_event
 
 log = logging.getLogger("ingest")
 
@@ -99,7 +100,8 @@ def run() -> None:
                     payload = json.loads(fields["payload"])
                     if stream == STREAM_INBOUND:
                         process_envelope(payload)
-                    # wa:events handling (membership, session state) lands in Phase 1
+                    else:  # STREAM_EVENTS — membership, edits/deletes, session gaps
+                        process_event(payload)
                     r.xack(stream, CONSUMER_GROUP, entry_id)
                 except Exception:
                     log.exception("failed entry %s on %s — left pending", entry_id, stream)

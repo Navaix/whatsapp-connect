@@ -5,6 +5,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — Phase 1 (Memory)
+- **`wa:events` consumption**: the ingest worker now processes membership changes (tracked in `group_members`), message edits/deletes (versioned in `message_versions`, `is_deleted` flag set), and session drops/bans (logged as `ingest_gaps`).
+- **Consent auto-post (DPDP)**: the full consent notice is posted to a group at enrolment (`seed_group`); a shorter re-notice is posted when new members join (deduped per group per day).
+- **Daily digest pipeline**: `wa-digest` worker summarizes each group's day with Claude (Haiku) at 07:00 local, stores it in `digests` (idempotent per group+date), and queues it to be posted in-group. Digest day boundaries use `settings.tz` so the window matches the label.
+- **Outbound path**: `outbox.enqueue` publishes to `wa:outbound` (wire contract verified against the gateway consumer).
+- **Read API**: `/groups/{id}/messages` (timeline) and `/groups/{id}/digests`. **Unauthenticated — internal-network only until the RBAC PR.**
+- **Dashboard v1**: per-group timeline + digest archive, consent-pending indicator.
+
 ### Added
 - **Dashboard now builds and deploys.** Added `vite.config.ts` (React plugin + `/api` dev proxy), `tsconfig.json`, nginx `Dockerfile`, and a `wa-dashboard` service in docker-compose (port 8092). Previously the scaffold had no build config and was absent from compose.
 
