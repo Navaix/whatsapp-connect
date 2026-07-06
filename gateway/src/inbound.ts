@@ -32,6 +32,7 @@ export const handleUpsert = (sock: WASocket, redis: Redis, log: Logger) => {
       const jid = msg.key.remoteJid
       if (!jid?.endsWith('@g.us')) continue // groups only
       if (!msg.message) continue
+      if (msg.key.fromMe) continue // don't re-archive the bot's own digests/reminders
 
       const contentType = getContentType(msg.message) ?? 'unknown'
       let media = null

@@ -18,6 +18,14 @@ services:
     networks: [cloud-dap-net]
     restart: unless-stopped
 
+  wa-dashboard:
+    build: ./dashboard
+    container_name: wa-dashboard
+    ports:
+      - "8092:80"
+    networks: [cloud-dap-net]
+    restart: unless-stopped
+
   wa-ingest:
     build: ./backend
     container_name: wa-ingest
